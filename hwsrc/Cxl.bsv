@@ -4,6 +4,7 @@ import Vector::*;
 import ConfigReg::*;
 import RegIf::*;
 import CxlRegs::*;
+import HdmDecode::*;
 
 typedef struct {
   Bool events;
@@ -33,7 +34,7 @@ module mkCxl#(CxlCfg cfg)(CxlIfc#(aw, dw, lsaWords))
 
   Bit#(TLog#(lsaWords)) directIdx = truncate(r.lsa_idx);
   Bit#(32) directVal = (r.lsa_idx < fromInteger(nLsa)) ? lsa[directIdx] : 0;
-  Bool hdmCommitted = (r.hdm_ctrl_en == 1'b1) && (r.hdm0_ctrl_commit == 1'b1) && (r.hdm0_size_lo != 0);
+  Bool hdmCommitted = cxlHdmCommitted(r.hdm_ctrl_en, r.hdm0_ctrl_commit, r.hdm0_size_lo);
 
   (* no_implicit_conditions, fire_when_enabled *)
   rule drive_regs;
@@ -56,31 +57,31 @@ module mkCxl#(CxlCfg cfg)(CxlIfc#(aw, dw, lsaWords))
     Bit#(16) op = r.mb_cmd_op;
     Bit#(16) plen = r.mb_cmd_len;
     Bit#(TLog#(lsaWords)) idx = truncate(r.mb_pl0);
-    Bool okLsa = (r.mb_pl0 < fromInteger(nLsa)) && (plen <= 16'd256);
-    case (op)
-      16'h4000: begin
+    Bool okLsa = cxlLsaInRange(r.mb_pl0, plen, nLsa);
+    case (cxlDecodeOp(op))
+      CciIdentify: begin
         mbRsp0R <= 32'h4358_4C33; // "CXL3"
         mbRsp1R <= fromInteger(nLsa) << 2;
         mbStsR  <= 32'h0000_0000;
       end
-      16'h4200: begin
+      CciHealth: begin
         mbRsp0R <= 32'h001E_0001; // Normal temp / healthy
         mbRsp1R <= r.hdm0_base_lo;
         mbStsR  <= 32'h0000_0000;
       end
-      16'h4102: begin
+      CciLsaGet: begin
         if (okLsa) begin mbRsp0R <= lsa[idx]; mbStsR <= 0; end
         else mbStsR <= 32'h0000_0002; // INVALID_INPUT
       end
-      16'h4103: begin
+      CciLsaSet: begin
         if (okLsa) begin lsa[idx] <= r.mb_pl1; mbStsR <= 0; end
         else mbStsR <= 32'h0000_0002;
       end
-      16'h0100: begin
+      CciEvtGet: begin
         if (cfg.events) begin mbRsp0R <= evtR[0]; mbStsR <= 0; end
         else mbStsR <= 32'h0000_0003;
       end
-      16'h0101: begin
+      CciEvtClr: begin
         if (cfg.events) begin evtR[0] <= evtR[0] & ~r.mb_pl0; mbStsR <= 0; end
         else mbStsR <= 32'h0000_0003;
       end

@@ -2,7 +2,9 @@ name: cxl
 version: 0.1.0
 spec: '0.3'
 kind: ip
-lang: bsv
+lang:
+- bsv
+- bh
 identity:
   slug: cxl-xirang-bsv
   display_name: CXL Type-3 Memory Device CCI & HDM Controller
